@@ -100,7 +100,17 @@ Archive folders made by older versions (`<Project>-265`) are found and resumed a
 
 `.mxf`, `.mp4`, `.mov`, `.crm`, `.avi` (change with `--video-exts`)
 
+## 🔁 Reopening an archived project
+
+Archived MP4s keep the original file names (only the extension changes), timecode and audio channels, so edits can be relinked to them.
+
+- **DaVinci Resolve**: export the edit from Premiere as Final Cut Pro XML, then import it in Resolve with *Ignore file extensions when matching* and point it at the archive folder.
+- **Premiere Pro**: cannot open the Windows (AV1) archives yet. Premiere 2026 does not decode AV1.
+
+Step-by-step guide, settings and known issues: [docs/reopening-archived-projects.md](docs/reopening-archived-projects.md)
+
 ## ⚠️ Known limits
 
+- Premiere Pro cannot decode AV1 (tested with 26.5.2), so Windows archives open in Resolve, not Premiere. See the guide above.
 - MP4 output does not keep an alpha channel. Clips with alpha are listed at the end of the run so you can copy the originals.
 - Clips that Resolve cannot decode (damaged source files) are reported as failed and left out.
