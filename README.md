@@ -26,6 +26,7 @@ It is meant for production companies archiving old projects that are unlikely to
 - 🎬 **Encoding by source type** (Windows)
   - Camera RAW (e.g. Canon CRM), MXF, ProRes and other high-bitrate sources: AV1 constant QP 60 (`Archive_AV1_QP60.xml`). This stays visually lossless.
   - H.264/H.265 camera files in MP4/MOV (drones, mirrorless and phone footage): AV1 constant QP 80 (`Archive_AV1_QP80.xml`). At QP 60, AV1 reproduces these almost exactly and barely saves space. QP 80 is 1.6–5× smaller and held up under a strong grade in tests.
+  - Clips with an **alpha channel** (animated logos, graphics) are encoded by ffmpeg to ProRes 4444 at a lighter setting (`.mov`, about a third smaller than QuickTime Animation). MP4 cannot hold alpha.
   - If a render is not at least **25% smaller** than the source, the original is copied instead.
   - RAW and MXF are processed first; camera MP4/MOV files come last.
 - 🔊 **Audio**: every source channel is kept as its own mono track.
@@ -104,7 +105,7 @@ Archive folders made by older versions (`<Project>-265`) are found and resumed a
 
 Archived MP4s keep the original file names (only the extension changes), timecode and audio channels, so edits can be relinked to them.
 
-- **DaVinci Resolve**: export the edit from Premiere as Final Cut Pro XML, then import it in Resolve with *Ignore file extensions when matching* and point it at the archive folder.
+- **DaVinci Resolve**: export the edit from Premiere as Final Cut Pro XML, then import it in Resolve with *Ignore file extensions when matching* and point it at the archive folder. Hardware AV1 decoding (NVIDIA RTX 30-series and newer) keeps playback smooth. Lumetri grades don't transfer, but the project's LUTs can be reapplied.
 - **Premiere Pro**: cannot open the Windows (AV1) archives yet. Premiere 2026 does not decode AV1.
 
 Step-by-step guide, settings and known issues: [docs/reopening-archived-projects.md](docs/reopening-archived-projects.md)
@@ -112,5 +113,4 @@ Step-by-step guide, settings and known issues: [docs/reopening-archived-projects
 ## ⚠️ Known limits
 
 - Premiere Pro cannot decode AV1 (tested with 26.5.2), so Windows archives open in Resolve, not Premiere. See the guide above.
-- MP4 output does not keep an alpha channel. Clips with alpha are listed at the end of the run so you can copy the originals.
 - Clips that Resolve cannot decode (damaged source files) are reported as failed and left out.

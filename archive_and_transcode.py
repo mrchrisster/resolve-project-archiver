@@ -102,8 +102,11 @@ LATE_EXTS = (".mp4", ".mov", ".avi")
 # archive when they share a name with a clip in the same folder (e.g. A001.XML next to A001.MXF).
 # Anything else with the same name (a .wav, a .png) is still copied.
 SIDECAR_EXTS = {".xml", ".xmp", ".thm", ".lrv", ".cpf", ".cif", ".smi", ".bim", ".ppn", ".rmd"}
-# Pixel formats that carry an alpha channel (the MP4 output drops it)
+# Pixel formats that carry an alpha channel. MP4 would drop it, so these clips are encoded by
+# ffmpeg to ProRes 4444 (keeps alpha; Resolve and Premiere both read it) instead of going through Resolve.
 ALPHA_PIX_FMT_PREFIXES = ("yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya8", "ya16", "rgba64", "bgra64")
+ALPHA_PRESET_NAME   = "ProRes4444_alpha"   # recorded in _archive_presets.json
+ALPHA_PRORES_QSCALE = 9                    # lighter than ProRes' default; ~35% smaller on graphics, visually clean
 
 # --- Stall and failure limits ---
 RENDER_STALL_MINUTES     = 15    # cancel a render whose progress hasn't moved for this long
@@ -399,6 +402,43 @@ def copy_file(src_file: Path, dest_file: Path):
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+
+def encode_prores_alpha(clip_path: Path, out_file: Path, copy_dest: Path) -> str:
+    """
+    Encodes a clip with an alpha channel to ProRes 4444 with ffmpeg, keeping alpha, audio and timecode.
+    Returns 'rendered', 'kept' (the original was not 25% bigger, so it was copied instead) or 'failed'.
+    """
+    ensure_free_space(out_file.parent, clip_path.stat().st_size)
+    tmp = out_file.with_name(out_file.stem + ".part.mov")
+    cmd = ['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', str(clip_path),
+           '-map', '0:v:0', '-map', '0:a?', '-map_metadata', '0',
+           '-c:v', 'prores_ks', '-profile:v', '4444', '-qscale:v', str(ALPHA_PRORES_QSCALE),
+           '-pix_fmt', 'yuva444p10le', '-c:a', 'pcm_s24le', str(tmp)]
+    print(f"🫥 Alpha channel: encoding ProRes 4444 with ffmpeg -> {out_file.name}")
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                                encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        print("❌ ffmpeg not found; cannot keep the alpha channel.")
+        return 'failed'
+    while proc.poll() is None:
+        beat()
+        time.sleep(2)
+    err = proc.stderr.read().strip() if proc.stderr else ""
+    if proc.returncode != 0 or not tmp.exists():
+        print(f"❌ ffmpeg failed: {err[-500:]}")
+        tmp.unlink(missing_ok=True)
+        return 'failed'
+    src_dur, out_dur = get_duration_seconds(clip_path), get_duration_seconds(tmp)
+    if src_dur and out_dur and abs(src_dur - out_dur) > DURATION_TOLERANCE_SEC:
+        print(f"❌ ProRes output is {out_dur:.1f}s but the source is {src_dur:.1f}s; deleting it.")
+        tmp.unlink(missing_ok=True)
+        return 'failed'
+    os.replace(tmp, out_file)
+    print(f"✅ ProRes 4444 written: {format_size(out_file.stat().st_size)} (source {format_size(clip_path.stat().st_size)})")
+    if keep_original_if_little_saved(clip_path, out_file, copy_dest):
+        return 'kept'
+    return 'rendered'
 
 
 # ---------- probing ----------
@@ -782,7 +822,7 @@ def print_summary(run):
         for line in run["unreadable_dirs"]:
             print(f"   {line}")
     if run["alpha_clips"]:
-        print("\n⚠️ These clips have an alpha channel, which the MP4 does not keep:")
+        print("\n🫥 These clips have an alpha channel and were archived as ProRes 4444 (.mov) to keep it:")
         for clip in run["alpha_clips"]:
             print(f"   {clip.relative_to(src)}")
     raw_skipped = run["raw_skipped"]
@@ -884,13 +924,17 @@ def main():
 
             copy_dest = archive_root / rel
             preset = preset_for(clip_path) if clip_path.exists() else PRESET_NAME
+            mp4_out = out_file
+            has_alpha = clip_path.exists() and source_has_alpha(clip_path)
+            if has_alpha:
+                preset, out_file = ALPHA_PRESET_NAME, out_file.with_suffix(".mov")
             log_key = rel.as_posix()
             # Redo clips made with a different preset: camera clips archived before the camera preset existed
             # (no log entry, so the main preset) and any clip the log says was made with another preset
             made_with = preset_log.get(log_key, PRESET_NAME)
             if made_with != preset:
-                stale = [p for p in {copy_dest: 0, out_file: 0}
-                         if p.exists() and (p == out_file or is_copy_of(p, clip_path))]
+                stale = [p for p in {copy_dest: 0, out_file: 0, mp4_out: 0}
+                         if p.exists() and (p in (out_file, mp4_out) or is_copy_of(p, clip_path))]
                 if stale:
                     print(f"🔁 Archived with preset '{made_with}', but this clip now gets '{preset}'; redoing it.")
                     for p in stale: p.unlink()
@@ -920,14 +964,14 @@ def main():
                 if not project:
                     raise AbortRun("Resolve is no longer running and reconnecting failed.")
 
-            if source_has_alpha(clip_path):
-                print(f"⚠️ {clip_path.name} has an alpha channel; the MP4 will not keep it.")
-                run["alpha_clips"].append(clip_path)
-
             try:
-                if preset != PRESET_NAME:
-                    print(f"🎛️ Camera-compressed source: using preset '{preset}'")
-                status = transcode_with_resolve(resolve, project, clip_path, out_file, copy_dest, preset)
+                if has_alpha:
+                    run["alpha_clips"].append(clip_path)
+                    status = encode_prores_alpha(clip_path, out_file, copy_dest)
+                else:
+                    if preset != PRESET_NAME:
+                        print(f"🎛️ Camera-compressed source: using preset '{preset}'")
+                    status = transcode_with_resolve(resolve, project, clip_path, out_file, copy_dest, preset)
             except (AbortRun, KeyboardInterrupt):
                 raise
             except Exception as e:

@@ -62,7 +62,26 @@ Matching by file name alone ignores timecode. This also helps with the clips des
   - a same-named logo `.psd` from another folder was pulled in.
   Look these over and relink by hand where needed (right-click > **Replace Selected Clip…**).
 - **Nested sequences** come in as compound clips. Open them to check their contents.
-- **Effects and grades** from Premiere (Lumetri, Canon RAW source settings, most effects) do not transfer.
+- **Effects and grades** from Premiere (Lumetri, Canon RAW source settings, most effects) do not transfer. LUTs can be brought back; see the next step.
+
+### 6. Bring back the LUTs
+
+The archive keeps the camera's log image: nothing from the Premiere grade is baked in. Lumetri LUTs are lost in the XML, but the `.cube` files are in the archive (usually a `LUTS` folder) and can be reapplied.
+
+1. **Find which clips had a LUT.** The XML still lists each clip's Lumetri effect with its **Input LUT** and **Look** settings, but only as a menu index, not the file name:
+   - `<name>Input LUT</name>` … `<value>…,1,…</value>`: a LUT is set (0 = none).
+   - The LUT file paths are stored, encoded, in the `.prproj` itself.
+   In Barkerville, every Canon RAW clip and most CamB/CamC clips had the same Input LUT (`c200_to_Alexa_v2.cube`). No clip had a Look set.
+2. **Check against the finished export.** Take a frame from the export in `06_EXPORTS` and compare it with the archive frame with and without each LUT (ffmpeg's `lut3d` filter is quick for this). In Barkerville the Input LUT alone matched the export. Adding the second LUT in the folder (a Tetrachrome film look) did not, so it wasn't used in that edit.
+3. **Apply in Resolve.**
+   - Copy the `.cube` into Resolve's LUT folder: `C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\LUT\` (for example into a subfolder `Archive`). Resolve does not accept a LUT from an arbitrary path.
+   - Click **Update Lists** on the LUT browser (or restart Resolve).
+   - Select the clips on the Color page, right-click a clip > **LUT** > the LUT. Or script it:
+     ```python
+     project.RefreshLUTList()
+     item.GetNodeGraph().SetLUT(1, r"Archive\c200_to_Alexa_v2.cube")
+     ```
+   In the Barkerville test this put the LUT on 52 timeline items (41 clips), and the result matched the Premiere export.
 
 ---
 
@@ -73,6 +92,10 @@ Matching by file name alone ignores timecode. This also helps with the clips des
 Footage shot at 60/120 fps and set to play at 23.976 in Premiere (**Interpret Footage**) is timecoded by Premiere at the slowed-down rate: a clip whose camera timecode is 00:40:58 appears in the XML as 03:24:50 (five times later). The archive file keeps the camera timecode. Resolve then reports a timecode mismatch and may leave the clip offline.
 
 Fix: use the File Name-only reconform above, then check the clip's speed and in/out points against the Premiere edit.
+
+### Clips with transparency
+
+Clips with an alpha channel (animated logos, graphics) are archived as **ProRes 4444** `.mov` files rather than MP4, so the transparency is kept. They relink like any other clip; with *Ignore file extensions when matching* the extension doesn't matter.
 
 ### Damaged source files
 
