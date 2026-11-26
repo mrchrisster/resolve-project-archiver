@@ -1,105 +1,106 @@
-# H265 Project Transcoder
+# Resolve Project Archiver
 
-> A DaVinci Resolve-integrated Python tool to archive, compress, and preserve video projects at 10× smaller size — without compromising quality.
+> Archive whole video projects into a small, high-quality copy using DaVinci Resolve. A 2.7 TB project became 176 GB (about 15× smaller) with the folder structure intact.
 
-![Python](https://img.shields.io/badge/python-3.9-blue)
-![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 ---
 
 ## 🎯 Overview
 
-**H265 Project Transcoder** is a fully automated, Python-based solution designed to streamline your video archiving workflow. It integrates with **DaVinci Resolve Studio** to handle everything from video detection and grading to encoding and backup using the H.265 (HEVC) codec with GPU acceleration.
+**Resolve Project Archiver** walks through a project folder and builds a matching archive folder next to your chosen destination:
 
-If you have large, long-term video project archives, this tool can cut file sizes by up to **10×** while preserving folder structures and high visual quality — ideal for efficient backups and future access.
+- Every video clip is transcoded through **DaVinci Resolve Studio**:
+  - On Windows: 10-bit **AV1** using NVIDIA NVENC.
+  - On macOS: 10-bit **H.265**.
+- Everything else (project files, audio, graphics, documents) is copied as-is.
 
-It is meant for video production companies who want to archive their old projects (which are unlikely to be used again) and save space or when working together with remote editors.
+It is meant for production companies archiving old projects that are unlikely to be opened again, or for sharing a project with remote editors.
 
 ---
 
-## 🧩 Key Features
+## 🧩 What it does
 
-- 🔍 **Pre-processing & Smart Skipping**
-  - Skips `_proxy` files automatically
-  - Checks if output already exists and passes integrity check (via PyAV or FFmpeg)
-
-- 🎬 **Timeline Automation in Resolve**
-  - Auto-imports matching mono or stereo timeline templates
-  - Applies original clip resolution and frame rate
-  - Uses `.drx` grading (optional) for RAW or LOG source media
-
-- 💾 **Space-Saving Backup Workflow**
-  - Transcodes to `.mp4` using H.265 NVIDIA NVENC
-  - Preserves folder structure for easy reference
-
-- 🧠 **Smart Fallbacks**
-  - Falls back to FFmpeg CLI if PyAV is not available
-  - Automatically launches Resolve and loads a `.drp` project and `.xml` render preset
+- 🎬 **Encoding by source type** (Windows)
+  - Camera RAW (e.g. Canon CRM), MXF, ProRes and other high-bitrate sources: AV1 constant QP 60 (`Archive_AV1_QP60.xml`). This stays visually lossless.
+  - H.264/H.265 camera files in MP4/MOV (drones, mirrorless and phone footage): AV1 constant QP 80 (`Archive_AV1_QP80.xml`). At QP 60, AV1 reproduces these almost exactly and barely saves space. QP 80 is 1.6–5× smaller and held up under a strong grade in tests.
+  - If a render is not at least **25% smaller** than the source, the original is copied instead.
+  - RAW and MXF are processed first; camera MP4/MOV files come last.
+- 🔊 **Audio**: every source channel is kept as its own mono track.
+- ⏱️ **Timecode, resolution and frame rate** follow each source clip, including drop-frame.
+- 🔁 **Resumable**:
+  - Re-running skips clips that are already done and pass an integrity check (PyAV or FFmpeg).
+  - `_archive_presets.json` records which preset made each clip, so changing a preset redoes only the affected clips.
+- 🛡️ **Built to run unattended**:
+  - Stalled renders are cancelled.
+  - If Resolve crashes, the script reconnects once.
+  - A full disk, or several failures in a row, stops the run cleanly.
+  - Each run writes a log into the archive folder.
+- 🧹 **Left out of the archive**:
+  - `_proxy` files and `Proxies`/`Exports` folders.
+  - Camera metadata sidecars (e.g. `A001.XML` next to `A001.MXF`).
+  - Premiere waveform caches (`.pkf`) and macOS metadata (`.AppleDouble`, `._*`, `.DS_Store`).
+- 📷 RAW stills (`.arw`, `.cr2`, `.cr3`, `.nef`, `.dng`, …) are not copied; the summary lists them.
 
 ---
 
 ## ✅ Requirements
 
-| Component               | Requirement                                         |
-|------------------------|-----------------------------------------------------|
-| OS                     | Windows 10/11 or Mac OSX                                       |
-| Python Version         | Python 3.9+                                         |
-| Python Packages        | `pyav` (optional, recommended for integrity checks) |
-| Video Editor           | DaVinci Resolve **Studio** (not free version)       |
-| GPU                    | NVIDIA with NVENC support                           |
+| Component       | Requirement                                                           |
+|-----------------|-----------------------------------------------------------------------|
+| OS              | Windows 10/11 or macOS                                                |
+| Python          | 3.9+                                                                  |
+| Python packages | `av` (PyAV, optional, faster integrity checks)                        |
+| Tools           | `ffmpeg` / `ffprobe` on PATH                                          |
+| Video editor    | DaVinci Resolve **Studio** (the free version has no scripting API)    |
+| GPU (Windows)   | NVIDIA RTX 40-series or newer (AV1 NVENC)                             |
 
----
-
-## 📦 Installation
-
-#### MAC OS X
+#### macOS
 ```
-brew install python@3.9
-brew install python-tk@3.9
+brew install python@3.9 python-tk@3.9 ffmpeg
 pip3.9 install av
 ```
 
-## 📦 Supported Formats
-
-- Video: `.mxf`, `.mp4`, `.mov`, `.crm`, `.avi`
-- Raw stills (optional): `.arw`, `.cr2`, `.cr3`, `.nef`, `.dng`, `.orf`, `.rw2`, `.sr2`
-
 ---
-
-## 📁 Input/Output Example
-
-
-#### Input folder:
-```
-MyVideoProject/
-├── A001_C001.mov
-├── A001_C001_proxy.mov    ← skipped
-├── Graphics/
-│   └── logo.png
-```
-
-#### Output folder:
-```
-MyVideoProject-265/
-├── A001_C001.mp4          ← transcoded
-├── Graphics/
-│   └── logo.png           ← copied
-```
 
 ## ⚙️ Usage
 
-1. **Clone or download** this repository.
-2. **Update the paths** at the top of `archive_and_transcode.py`:
-   - Path to your `.drp` project template
-   - Path to your `.drt` mono/stereo timeline templates
-   - Path to your `.xml` render preset
-   - (Optional) Path to a `.drx` grade file
-3. Run:
+1. Start DaVinci Resolve Studio.
+2. Run:
 
 ```bash
-python archive_and_transcode.py
+python archive_and_transcode.py -s "D:\Projects\MyVideoProject" -d "E:\Archive"
+```
 
+On Windows you can also run `__Start Davinci Encoder.ps1` with the same arguments. Leave out `-s`/`-d` to pick the folders in a dialog.
 
+The script imports `Project_Archiver.drp` and the render presets into Resolve by itself. Paths are set at the top of `archive_and_transcode.py`.
 
+---
 
+## 📁 Input / output example
+
+```
+MyVideoProject/                      MyVideoProject-archive/
+├── A001_C001.mov                    ├── A001_C001.mp4          ← AV1
+├── A001_C001_proxy.mov  ← skipped   ├── DJI_0001.mp4           ← AV1 QP 80
+├── DJI_0001.MP4                     ├── Graphics/
+├── Graphics/                        │   └── logo.png           ← copied
+│   └── logo.png                     ├── _archive_presets.json
+                                     └── _archive_log_<date>.txt
+```
+
+Archive folders made by older versions (`<Project>-265`) are found and resumed automatically.
+
+---
+
+## 📦 Supported video formats
+
+`.mxf`, `.mp4`, `.mov`, `.crm`, `.avi` (change with `--video-exts`)
+
+## ⚠️ Known limits
+
+- MP4 output does not keep an alpha channel. Clips with alpha are listed at the end of the run so you can copy the originals.
+- Clips that Resolve cannot decode (damaged source files) are reported as failed and left out.

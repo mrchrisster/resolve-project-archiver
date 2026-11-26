@@ -36,23 +36,26 @@ from pathlib import Path
 IS_MAC = platform.system() == "Darwin"
 IS_WIN = platform.system() == "Windows"
 
+# Templates, presets and grades live next to this script
+SCRIPT_DIR = Path(__file__).resolve().parent
+
 if IS_MAC:
     RESOLVE_PY_MODULE = "/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules"
     RESOLVE_EXE_PATH  = "/Applications/DaVinci Resolve/DaVinci Resolve.app"
-    DRP_PATH          = os.path.expanduser("~/code/davinci_encoder/Batch_H265.drp")
-    PRESET_XML_PATH   = os.path.expanduser("~/code/davinci_encoder/Batch_H265_RenderSettings.xml")
-    drx_file          = os.path.expanduser("~/code/davinci_encoder/rawfix.drx")
-    DRT_TEMPLATE_MONO =  os.path.expanduser("~/code/davinci_encoder/Template_Mono_1ch.drt")
-    DRT_TEMPLATE_STEREO =  os.path.expanduser("~/code/davinci_encoder/Template_Stereo_2ch.drt")
+    DRP_PATH          = str(SCRIPT_DIR / "Project_Archiver.drp")
+    PRESET_XML_PATH   = str(SCRIPT_DIR / "Archive_H265_10bit_mac.xml")
+    drx_file          = str(SCRIPT_DIR / "rawfix.drx")
+    DRT_TEMPLATE_MONO =  str(SCRIPT_DIR / "Template_Mono_1ch.drt")
+    DRT_TEMPLATE_STEREO =  str(SCRIPT_DIR / "Template_Stereo_2ch.drt")
 elif IS_WIN:
     RESOLVE_PY_MODULE = r"C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting\Modules"
     RESOLVE_DLL_PATH  = r"C:\Program Files\Blackmagic Design\DaVinci Resolve"
     RESOLVE_EXE_PATH  = r"C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe"
-    DRP_PATH          = r"C:\code\davinci_encoder\Batch_H265.drp"
-    PRESET_XML_PATH   = r"C:\code\davinci_encoder\Batch_H265_RenderSettings.xml"
-    drx_file          = r"C:\code\davinci_encoder\rawfix.drx"
-    DRT_TEMPLATE_MONO = r"C:\code\davinci_encoder\Template_Mono_1ch.drt"
-    DRT_TEMPLATE_STEREO = r"C:\code\davinci_encoder\Template_Stereo_2ch.drt"
+    DRP_PATH          = str(SCRIPT_DIR / "Project_Archiver.drp")
+    PRESET_XML_PATH   = str(SCRIPT_DIR / "Batch_H265_RenderSettings.xml")
+    drx_file          = str(SCRIPT_DIR / "rawfix.drx")
+    DRT_TEMPLATE_MONO = str(SCRIPT_DIR / "Template_Mono_1ch.drt")
+    DRT_TEMPLATE_STEREO = str(SCRIPT_DIR / "Template_Stereo_2ch.drt")
 else:
     sys.exit("❌ Unsupported OS")
     
@@ -168,10 +171,12 @@ def gather_files(src: Path, video_exts, raw_exts):
     """
     Walk src, returning (non_media, media), but skipping:
       • directories in EXCLUDE_DIRS
+      • files whose name contains one of EXCLUDE_FILE_PATTERNS (case-insensitive)
       • files whose suffix is in raw_exts (skipped entirely)
     """
-    vset    = {e.lower() for e in video_exts}
-    skipset = {e.lower() for e in raw_exts}
+    vset     = {e.lower() for e in video_exts}
+    skipset  = {e.lower() for e in raw_exts}
+    patterns = [pat.lower() for pat in EXCLUDE_FILE_PATTERNS]
     non_media, media = [], []
 
     for root, dirs, files in os.walk(src):
@@ -179,6 +184,11 @@ def gather_files(src: Path, video_exts, raw_exts):
         dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
 
         for f in files:
+            # skip proxies and other excluded file-name patterns
+            if any(pat in f.lower() for pat in patterns):
+                print(f"🔕 Skipping excluded file: {Path(root, f).relative_to(src)}")
+                continue
+
             p = Path(root) / f
             suffix = p.suffix.lower()
 

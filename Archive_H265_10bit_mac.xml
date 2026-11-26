@@ -24,13 +24,13 @@
  <FormatHeight>2160</FormatHeight>
  <FormatPixelAspectRatio>1</FormatPixelAspectRatio>
  <FormatOption>-1</FormatOption>
- <RecordTargetDir>/Volumes/WORK_16TB_01_C/2021-07 - Ivanhoe Electric - Typhoon-265/Animations</RecordTargetDir>
+ <RecordTargetDir></RecordTargetDir>
  <RecordUseTgtTimeCode>1</RecordUseTgtTimeCode>
  <RenderAtSourceResolution>false</RenderAtSourceResolution>
  <RecordSetTimelineTimecode>false</RecordSetTimelineTimecode>
  <UseRecordClipStartFrame>false</UseRecordClipStartFrame>
  <RecordClipStartFrame>1</RecordClipStartFrame>
- <RecordPrefix>A048C452_230303DR_CANON</RecordPrefix>
+ <RecordPrefix></RecordPrefix>
  <RecordSuffix/>
  <RecordFormatType>mp4</RecordFormatType>
  <RecordFormatSubType>hvc1_enc</RecordFormatSubType>
