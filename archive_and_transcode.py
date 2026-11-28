@@ -91,7 +91,7 @@ CAMERA_PRESET_NAME = Path(CAMERA_PRESET_XML_PATH).stem
 CAMERA_CODECS = {"h264", "hevc"}
 
 # Folder names to skip entirely (case-insensitive)
-EXCLUDE_DIRS = ["Exports", "Proxies", "Proxy", ".AppleDouble"]   # .AppleDouble: macOS metadata stubs named like the real files
+EXCLUDE_DIRS = ["Exports", "Proxies", "_Proxies", "ProxyMedia", "Proxy", "RenderCache", ".AppleDouble"]   # _Proxies/ProxyMedia: Resolve-generated proxies; RenderCache: Resolve cache, regenerable; .AppleDouble: macOS metadata stubs named like the real files
 # Any file whose name contains one of these is skipped (case-insensitive)
 EXCLUDE_FILE_PATTERNS = ["_proxy"]
 # Cache files editing apps rebuild on their own (Premiere's audio waveform peak files), left out of the archive
@@ -274,9 +274,11 @@ def format_size(n_bytes: float) -> str:
             return f"{n_bytes:,.2f} {unit}"
         n_bytes /= 1024.0
 
-def gather_files(src: Path, video_exts, raw_exts):
-    """Returns (non_media, media, raw_skipped, unreadable_dirs) for everything under src."""
+def gather_files(src: Path, video_exts, raw_exts, copy_dirs=()):
+    """Returns (non_media, media, raw_skipped, unreadable_dirs) for everything under src.
+    Video files inside a folder named in copy_dirs (at any depth) count as non-media: copied as-is."""
     vset = {e.lower() for e in video_exts}
+    copyset = {d.lower() for d in copy_dirs}
     skipset = {e.lower() for e in raw_exts}
     excluded_dirs = {d.lower() for d in EXCLUDE_DIRS}
     patterns = [pat.lower() for pat in EXCLUDE_FILE_PATTERNS]
@@ -290,6 +292,7 @@ def gather_files(src: Path, video_exts, raw_exts):
     for root, dirs, files in os.walk(src, onerror=on_error):
         beat()
         dirs[:] = [d for d in dirs if d.lower() not in excluded_dirs]
+        copy_as_is = any(part.lower() in copyset for part in Path(root).relative_to(src).parts)
         for f in files:
             p = Path(root) / f
             suffix = p.suffix.lower()
@@ -297,7 +300,7 @@ def gather_files(src: Path, video_exts, raw_exts):
                 continue
             if suffix in skipset:
                 raw_skipped.append(p)
-            elif suffix in vset:
+            elif suffix in vset and not copy_as_is:
                 media.append(p)
             else:
                 non_media.append(p)
@@ -358,12 +361,20 @@ def keep_original_if_little_saved(clip_path: Path, out_file: Path, copy_dest: Pa
     return True
 
 def preset_for(clip_path: Path) -> str:
-    """The camera preset for long-GOP H.264/H.265 camera files (MP4/MOV), the main preset for everything else.
-    MXF is left out on purpose: Canon XF-AVC MXF is H.264 intra at high bitrate and compresses well at the main preset."""
-    if CAMERA_PRESET_NAME != PRESET_NAME and clip_path.suffix.lower() in LATE_EXTS:
-        fmt = get_video_format(clip_path)
-        if fmt and fmt[0] in CAMERA_CODECS:
-            return CAMERA_PRESET_NAME
+    """The camera preset for long-GOP H.264/H.265 (drones, phones, Canon C200 MXF), the main preset for everything else.
+    Intra-frame H.264 (e.g. Canon XF-AVC Intra, profile "High 4:2:2 Intra") is high-bitrate and compresses well
+    at the main preset, so it stays there."""
+    if CAMERA_PRESET_NAME == PRESET_NAME:
+        return PRESET_NAME
+    p = run_probe(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,profile',
+                   '-of', 'default=noprint_wrappers=1:nokey=1', str(clip_path)])
+    if not p or p.returncode != 0:
+        return PRESET_NAME
+    lines = p.stdout.strip().splitlines()
+    codec = lines[0].strip().lower() if lines else ""
+    profile = lines[1].strip().lower() if len(lines) > 1 else ""
+    if codec in CAMERA_CODECS and "intra" not in profile:
+        return CAMERA_PRESET_NAME
     return PRESET_NAME
 
 def load_preset_log(path: Path) -> dict:
@@ -847,6 +858,7 @@ def main():
     parser.add_argument('-d', '--dest', help="Destination root folder")
     parser.add_argument('-v', '--video-exts', nargs='*', default=['.mxf', '.mp4', '.mov', '.crm', '.avi'], help="Video extensions to transcode")
     parser.add_argument('-r', '--raw-exts', nargs='*', default=['.arw', '.cr2', '.cr3', '.nef', '.dng'], help="Raw file extensions to leave out of the archive")
+    parser.add_argument('-c', '--copy-dirs', nargs='*', default=[], help="Folder names (e.g. Export) whose videos are copied as-is instead of transcoded")
     args = parser.parse_args()
 
     src = Path(args.source) if args.source else select_folder_dialog("Select project root")
@@ -877,7 +889,7 @@ def main():
     resolve = project = None
 
     try:
-        non_media_all, media_all, raw_skipped, unreadable = gather_files(src, args.video_exts, args.raw_exts)
+        non_media_all, media_all, raw_skipped, unreadable = gather_files(src, args.video_exts, args.raw_exts, args.copy_dirs)
         media_all.sort(key=lambda p: p.suffix.lower() in LATE_EXTS)   # stable: keeps folder order within each group
         run.update(total=len(media_all), raw_skipped=raw_skipped, unreadable_dirs=unreadable)
         media_stems_by_dir = {}

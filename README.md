@@ -25,7 +25,7 @@ It is meant for production companies archiving old projects that are unlikely to
 
 - 🎬 **Encoding by source type** (Windows)
   - Camera RAW (e.g. Canon CRM), MXF, ProRes and other high-bitrate sources: AV1 constant QP 60 (`Archive_AV1_QP60.xml`). This stays visually lossless.
-  - H.264/H.265 camera files in MP4/MOV (drones, mirrorless and phone footage): AV1 constant QP 80 (`Archive_AV1_QP80.xml`). At QP 60, AV1 reproduces these almost exactly and barely saves space. QP 80 is 1.6–5× smaller and held up under a strong grade in tests.
+  - Long-GOP H.264/H.265 camera files (drones, mirrorless and phone footage, long-GOP MXF such as Canon C200): AV1 constant QP 80 (`Archive_AV1_QP80.xml`). At QP 60, AV1 reproduces these almost exactly and barely saves space. QP 80 is 1.6–5× smaller and held up under a strong grade in tests.
   - Clips with an **alpha channel** (animated logos, graphics) are encoded by ffmpeg to ProRes 4444 at a lighter setting (`.mov`, about a third smaller than QuickTime Animation). MP4 cannot hold alpha.
   - If a render is not at least **25% smaller** than the source, the original is copied instead.
   - RAW and MXF are processed first; camera MP4/MOV files come last.
@@ -40,7 +40,7 @@ It is meant for production companies archiving old projects that are unlikely to
   - A full disk, or several failures in a row, stops the run cleanly.
   - Each run writes a log into the archive folder.
 - 🧹 **Left out of the archive**:
-  - `_proxy` files and `Proxies`/`Exports` folders.
+  - `_proxy` files and `Proxy`/`Proxies`/`_Proxies`/`ProxyMedia`/`Exports`/`RenderCache` folders.
   - Camera metadata sidecars (e.g. `A001.XML` next to `A001.MXF`).
   - Premiere waveform caches (`.pkf`) and macOS metadata (`.AppleDouble`, `._*`, `.DS_Store`).
 - 📷 RAW stills (`.arw`, `.cr2`, `.cr3`, `.nef`, `.dng`, …) are not copied; the summary lists them.
@@ -74,6 +74,8 @@ pip3.9 install av
 ```bash
 python archive_and_transcode.py -s "D:\Projects\MyVideoProject" -d "E:\Archive"
 ```
+
+To copy a folder's videos as-is instead of transcoding them (for example finished exports), add `--copy-dirs Export`; it matches folders with that name at any depth.
 
 On Windows you can also run `__Start Davinci Encoder.ps1` with the same arguments. Leave out `-s`/`-d` to pick the folders in a dialog.
 
